@@ -128,6 +128,8 @@ func NewContainer(cfg *config.Config, db *gorm.DB, logger *zap.Logger) *Containe
 	categoryHandler := handler.NewCategoryHandler(categoryService, logger)
 	costHandler := handler.NewCostHandler(costService, logger)
 	transactionHandler := handler.NewTransactionHandler(transactionService, logger)
+	receiptParseService := service.NewReceiptParseService(cfg, categoryRepo, walletRepo, logger)
+	transactionHandler.SetReceiptParseService(receiptParseService)
 	budgetHandler := handler.NewBudgetHandler(budgetService, logger)
 	alertHandler := handler.NewAlertHandler(alertService, logger)
 	reportHandler := handler.NewReportHandler(reportService, logger)

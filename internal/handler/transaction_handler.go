@@ -3,6 +3,7 @@ package handler
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 
 	"github.com/tyha2404/nexo-app-api/internal/constant"
@@ -12,8 +13,9 @@ import (
 )
 
 type TransactionHandler struct {
-	transactionService service.TransactionService
-	errorHandler       *ErrorHandler
+	transactionService  service.TransactionService
+	receiptParseService service.ReceiptParseService
+	errorHandler        *ErrorHandler
 }
 
 func NewTransactionHandler(transactionService service.TransactionService, log *zap.Logger) *TransactionHandler {
@@ -21,6 +23,11 @@ func NewTransactionHandler(transactionService service.TransactionService, log *z
 		transactionService: transactionService,
 		errorHandler:       NewErrorHandler(log),
 	}
+}
+
+// SetReceiptParseService attaches the AI receipt/screenshot parser service.
+func (h *TransactionHandler) SetReceiptParseService(s service.ReceiptParseService) {
+	h.receiptParseService = s
 }
 
 // CreateTransaction creates a new transaction
@@ -307,4 +314,83 @@ type TagListResponse struct {
 	Status  int              `json:"status"`
 	Success bool             `json:"success"`
 	Data    []dto.TagSummary `json:"data"`
+}
+
+// ParseTransactionImageEnvelope describes the parsed transaction draft envelope for Swagger.
+type ParseTransactionImageEnvelope struct {
+	Status  int                               `json:"status"`
+	Success bool                              `json:"success"`
+	Data    dto.ParseTransactionImageResponse `json:"data"`
+}
+
+// ParseTransactionImage extracts transaction fields from an uploaded receipt or bank transfer screenshot.
+// @Summary Parse receipt or transfer screenshot with AI
+// @Description Upload an image (JPEG, PNG, WebP, max 10MB) and let AI extract amount, type (EXPENSE/INCOME/INVESTMENT), date, category, wallet, and description to pre-fill a transaction form.
+// @Tags transactions
+// @Accept multipart/form-data
+// @Produce json
+// @Security BearerAuth
+// @Param image formData file true "Receipt or transfer screenshot image"
+// @Success 200 {object} ParseTransactionImageEnvelope
+// @Failure 400 {object} response.ErrorResponse
+// @Failure 401 {object} response.ErrorResponse
+// @Failure 502 {object} response.ErrorResponse
+// @Router /transactions/parse-image [post]
+func (h *TransactionHandler) ParseTransactionImage(w http.ResponseWriter, r *http.Request) {
+	user, err := GetUserFromContext(r)
+	if err != nil {
+		h.errorHandler.HandleError(w, err, http.StatusUnauthorized, "Unauthorized", "parse_transaction_image")
+		return
+	}
+
+	if h.receiptParseService == nil {
+		h.errorHandler.HandleError(w, errors.New("receipt parse service not configured"), http.StatusServiceUnavailable, "AI parser unavailable", "parse_transaction_image")
+		return
+	}
+
+	const maxUploadSize = 10 << 20 // 10MB
+	r.Body = http.MaxBytesReader(w, r.Body, maxUploadSize)
+	if err := r.ParseMultipartForm(maxUploadSize); err != nil {
+		h.errorHandler.HandleError(w, err, http.StatusBadRequest, "Image too large or invalid multipart form (max 10MB)", "parse_transaction_image")
+		return
+	}
+
+	file, header, err := r.FormFile("image")
+	if err != nil {
+		h.errorHandler.HandleError(w, err, http.StatusBadRequest, "Missing 'image' file field", "parse_transaction_image")
+		return
+	}
+	defer file.Close()
+
+	imageBytes, err := io.ReadAll(io.LimitReader(file, maxUploadSize+1))
+	if err != nil {
+		h.errorHandler.HandleError(w, err, http.StatusBadRequest, "Failed to read uploaded image", "parse_transaction_image")
+		return
+	}
+	if len(imageBytes) > maxUploadSize {
+		h.errorHandler.HandleError(w, errors.New("file exceeds 10MB"), http.StatusBadRequest, "Image exceeds 10MB limit", "parse_transaction_image")
+		return
+	}
+
+	mimeType := http.DetectContentType(imageBytes)
+	if ct := header.Header.Get("Content-Type"); ct == "image/webp" || ct == "image/png" || ct == "image/jpeg" {
+		mimeType = ct
+	}
+	if mimeType != "image/jpeg" && mimeType != "image/png" && mimeType != "image/webp" {
+		h.errorHandler.HandleError(w, errors.New("unsupported image type: "+mimeType), http.StatusBadRequest, "Unsupported image format (use JPEG, PNG, or WebP)", "parse_transaction_image")
+		return
+	}
+
+	parsed, err := h.receiptParseService.ParseImage(r.Context(), user.ID, imageBytes, mimeType)
+	if err != nil {
+		h.errorHandler.HandleError(w, err, http.StatusBadGateway, "Failed to analyze image with AI", "parse_transaction_image")
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(ParseTransactionImageEnvelope{
+		Status:  http.StatusOK,
+		Success: true,
+		Data:    *parsed,
+	})
 }

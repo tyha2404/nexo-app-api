@@ -18,6 +18,7 @@ func (r *TransactionRouter) RegisterRoutes(router chi.Router) {
 	router.Route("/transactions", func(router chi.Router) {
 		router.Use(middleware.AuthMiddleware)
 		router.Post("/", r.handler.CreateTransaction)
+		router.Post("/parse-image", r.handler.ParseTransactionImage)
 		router.Get("/", r.handler.ListTransactions)
 		router.Get("/{id}", r.handler.GetTransaction)
 		router.Put("/{id}", r.handler.UpdateTransaction)
