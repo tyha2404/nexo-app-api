@@ -35,3 +35,26 @@ func TestDebtWalletDeltas(t *testing.T) {
 		t.Fatal("receivable: lending subtracts from wallet, being repaid adds")
 	}
 }
+
+func TestTransactionHoldingWalletEffect(t *testing.T) {
+	st := func(s InvestmentStatus) *InvestmentStatus { return &s }
+	cases := []struct {
+		name string
+		tx   Transaction
+		want float64
+	}{
+		{"holding adds to the holding wallet", Transaction{Type: TransactionTypeInvestment, Amount: 100, Status: st(InvestmentStatusHolding)}, 100},
+		{"legacy nil status adds", Transaction{Type: TransactionTypeInvestment, Amount: 100}, 100},
+		{"sold leaves the wallet", Transaction{Type: TransactionTypeInvestment, Amount: 100, Status: st(InvestmentStatusSold)}, 0},
+		{"matured leaves the wallet", Transaction{Type: TransactionTypeInvestment, Amount: 100, Status: st(InvestmentStatusMatured)}, 0},
+		{"cancelled leaves the wallet", Transaction{Type: TransactionTypeInvestment, Amount: 100, Status: st(InvestmentStatusCancelled)}, 0},
+		{"expense never touches it", Transaction{Type: TransactionTypeExpense, Amount: 100}, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.tx.HoldingWalletEffect(); got != tc.want {
+				t.Fatalf("got %v want %v", got, tc.want)
+			}
+		})
+	}
+}

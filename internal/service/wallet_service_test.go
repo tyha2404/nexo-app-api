@@ -17,6 +17,16 @@ import (
 
 type MockWalletRepo struct {
 	mock.Mock
+	openPositions int64
+	unlinked      int64
+}
+
+func (m *MockWalletRepo) CountOpenPositions(context.Context, uuid.UUID, uuid.UUID) (int64, error) {
+	return m.openPositions, nil
+}
+
+func (m *MockWalletRepo) CountUnlinkedTransactions(context.Context, uuid.UUID) (int64, error) {
+	return m.unlinked, nil
 }
 
 func (m *MockWalletRepo) Create(ctx context.Context, wallet *model.Wallet) error {
@@ -238,4 +248,50 @@ func TestWalletService_UpdateWallet_AllocationExcludesSelfAndKeepsBalance(t *tes
 	_, err = svc.UpdateWallet(context.Background(), userID, walletID, dto.UpdateWalletRequest{AllocationPercent: &pct})
 	assert.True(t, errors.Is(err, service.ErrAllocationPercentExceeded))
 	mockRepo.AssertNumberOfCalls(t, "Update", 1)
+}
+
+func TestWalletService_DeleteWalletGuards(t *testing.T) {
+	ctx := context.Background()
+	userID, id := uuid.New(), uuid.New()
+
+	cases := []struct {
+		name      string
+		balance   float64
+		positions int64
+		wantErr   error
+	}{
+		{"empty wallet is deleted", 0, 0, nil},
+		{"wallet with money is refused", 5000, 0, service.ErrWalletNotEmpty},
+		{"card with debt is refused", -300000, 0, service.ErrWalletNotEmpty},
+		{"wallet holding an open position is refused", 0, 2, service.ErrWalletHasOpenPositions},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &MockWalletRepo{openPositions: tc.positions}
+			repo.On("GetByIDForUser", ctx, id, userID).Return(&model.Wallet{ID: id, UserID: userID, Balance: tc.balance}, nil)
+			if tc.wantErr == nil {
+				repo.On("Delete", ctx, id, userID).Return(nil)
+			}
+			err := service.NewWalletService(repo).DeleteWallet(ctx, userID, id)
+			if tc.wantErr == nil {
+				assert.NoError(t, err)
+				repo.AssertCalled(t, "Delete", ctx, id, userID)
+				return
+			}
+			assert.ErrorIs(t, err, tc.wantErr)
+			repo.AssertNotCalled(t, "Delete", ctx, id, userID)
+		})
+	}
+}
+
+func TestWalletService_UpdateWalletRefusesCreditSwitchWithBalance(t *testing.T) {
+	ctx := context.Background()
+	userID, id := uuid.New(), uuid.New()
+	credit := model.WalletTypeCredit
+	repo := &MockWalletRepo{}
+	repo.On("GetByIDForUser", ctx, id, userID).Return(&model.Wallet{ID: id, UserID: userID, Type: model.WalletTypeBank, Balance: 1000}, nil)
+
+	_, err := service.NewWalletService(repo).UpdateWallet(ctx, userID, id, dto.UpdateWalletRequest{Type: &credit})
+	assert.ErrorIs(t, err, service.ErrWalletTypeChangeWithBalance)
+	repo.AssertNotCalled(t, "Update")
 }

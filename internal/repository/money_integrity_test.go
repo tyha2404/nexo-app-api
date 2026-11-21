@@ -470,3 +470,73 @@ func TestTransactionTagsRoundTripFilterAndList(t *testing.T) {
 	require.EqualValues(t, 2, tags[1].Count)
 	require.Equal(t, 150.0, tags[1].TotalExpense)
 }
+
+func TestInvestmentHoldingWalletLifecycle(t *testing.T) {
+	db := testDatabase(t)
+	repo := NewTransactionRepository(db)
+	ctx := context.Background()
+	user, cash, stock, foreign := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	for _, w := range []struct{ id, user uuid.UUID }{{cash, user}, {stock, user}, {foreign, uuid.New()}} {
+		require.NoError(t, db.Exec("INSERT INTO wallets (id,user_id,balance) VALUES (?,?,1000)", w.id, w.user).Error)
+	}
+	holding := model.InvestmentStatusHolding
+	tx := &model.Transaction{UserID: user, CategoryID: uuid.New(), WalletID: &cash, InvestmentWalletID: &stock,
+		Amount: 400, Type: model.TransactionTypeInvestment, Status: &holding, TransactionDate: time.Now()}
+
+	// Buy: cash leaves the source wallet and lands in the holding wallet.
+	require.NoError(t, repo.Create(ctx, tx))
+	require.Equal(t, 600.0, walletBalance(t, db, cash))
+	require.Equal(t, 1400.0, walletBalance(t, db, stock))
+
+	// Amount change re-balances both.
+	tx.Amount = 500
+	require.NoError(t, repo.Update(ctx, tx))
+	require.Equal(t, 500.0, walletBalance(t, db, cash))
+	require.Equal(t, 1500.0, walletBalance(t, db, stock))
+
+	// Sold with +50: the position leaves the holding wallet, proceeds (500+50) return to cash.
+	sold, pnl := model.InvestmentStatusSold, 50.0
+	tx.Status, tx.RealizedPnL = &sold, &pnl
+	require.NoError(t, repo.Update(ctx, tx))
+	require.Equal(t, 1050.0, walletBalance(t, db, cash))
+	require.Equal(t, 1000.0, walletBalance(t, db, stock))
+
+	// Back to holding, then delete reverses both; restore puts both back.
+	tx.Status, tx.RealizedPnL = &holding, nil
+	require.NoError(t, repo.Update(ctx, tx))
+	require.NoError(t, repo.Delete(ctx, user, tx.ID))
+	require.Equal(t, 1000.0, walletBalance(t, db, cash))
+	require.Equal(t, 1000.0, walletBalance(t, db, stock))
+	require.NoError(t, repo.Restore(ctx, user, tx.ID))
+	require.Equal(t, 500.0, walletBalance(t, db, cash))
+	require.Equal(t, 1500.0, walletBalance(t, db, stock))
+
+	// A foreign holding wallet is rejected and the insert rolls back.
+	bad := &model.Transaction{UserID: user, CategoryID: uuid.New(), WalletID: &cash, InvestmentWalletID: &foreign,
+		Amount: 1, Type: model.TransactionTypeInvestment, Status: &holding, TransactionDate: time.Now()}
+	require.ErrorIs(t, repo.Create(ctx, bad), constant.ErrNotFound)
+	require.Equal(t, 500.0, walletBalance(t, db, cash))
+}
+
+func TestTransferFeeIsRecordedAsExpense(t *testing.T) {
+	db := testDatabase(t)
+	repo := NewWalletRepository(db)
+	ctx := context.Background()
+	user, from, to := uuid.New(), uuid.New(), uuid.New()
+	for _, id := range []uuid.UUID{from, to} {
+		require.NoError(t, db.Exec("INSERT INTO wallets (id,user_id,name,balance) VALUES (?,?,'w',1000)", id, user).Error)
+	}
+
+	for i := 0; i < 2; i++ { // the category is created once and reused
+		tr := &model.WalletTransfer{UserID: user, FromWalletID: from, ToWalletID: to, Amount: 300, Fee: 10, TransferDate: time.Now()}
+		require.NoError(t, repo.TransferMoney(ctx, tr))
+	}
+	require.Equal(t, 380.0, walletBalance(t, db, from))
+	require.Equal(t, 1600.0, walletBalance(t, db, to))
+
+	var fees, categories int64
+	require.NoError(t, db.Raw("SELECT count(*) FROM transactions WHERE user_id = ? AND type = 'EXPENSE' AND amount = 10 AND balance_applied", user).Scan(&fees).Error)
+	require.NoError(t, db.Raw("SELECT count(*) FROM categories WHERE user_id = ? AND name = 'Phí chuyển tiền'", user).Scan(&categories).Error)
+	require.EqualValues(t, 2, fees)
+	require.EqualValues(t, 1, categories)
+}

@@ -84,6 +84,22 @@ definitions:
       totalAllocated:
         type: number
     type: object
+  dto.BalanceShare:
+    properties:
+      balance:
+        type: number
+      count:
+        description: Count is how many wallets are in the slice.
+        type: integer
+      key:
+        description: Key is the wallet id (ByWallet) or the model.WalletGroup (ByGroup).
+        type: string
+      label:
+        type: string
+      percent:
+        description: Percent is Balance / TotalAssets * 100 (0 when there are no assets).
+        type: number
+    type: object
   dto.BudgetResponse:
     properties:
       amount:
@@ -388,10 +404,20 @@ definitions:
       icon:
         example: "\U0001F4B5"
         type: string
+      interestRate:
+        example: 5.2
+        maximum: 100
+        minimum: 0
+        type: number
       isIncludedInTotal:
         type: boolean
       jarCategory:
         example: NEC
+        type: string
+      maturityDate:
+        description: MaturityDate (YYYY-MM-DD) and InterestRate (% per year) of a
+          term deposit / CD.
+        example: "2027-06-30"
         type: string
       minimumPayment:
         example: 250000
@@ -425,10 +451,28 @@ definitions:
         - SAVINGS
         - CREDIT
         - JAR
+        - CD
+        - STOCK
+        - OTHER_ASSET
         example: CASH
     required:
     - name
     - type
+    type: object
+  dto.CreditSummary:
+    properties:
+      availableCredit:
+        description: AvailableCredit is the unused limit of the cards that have a
+          limit.
+        type: number
+      cards:
+        type: integer
+      totalDebt:
+        description: TotalDebt is what is owed across the cards.
+        type: number
+      totalLimit:
+        description: TotalLimit sums the limits of the cards that have one.
+        type: number
     type: object
   dto.CustomTime:
     properties:
@@ -638,6 +682,10 @@ definitions:
     type: object
   dto.NetWorthReport:
     properties:
+      anchoredToWallets:
+        description: AnchoredToWallets is true when the curve was shifted to end at
+          the wallets' net worth.
+        type: boolean
       current:
         description: Current is the last item's NetWorth.
         type: number
@@ -651,6 +699,39 @@ definitions:
       periodChange:
         description: PeriodChange is Current − Opening.
         type: number
+    type: object
+  dto.ParseTransactionImageResponse:
+    properties:
+      amount:
+        example: 150000
+        type: number
+      categoryId:
+        example: 550e8400-e29b-41d4-a716-446655440000
+        type: string
+      confidence:
+        example: 0.92
+        type: number
+      description:
+        example: Highlands Coffee
+        type: string
+      rawNotes:
+        type: string
+      status:
+        example: HOLDING
+        type: string
+      tags:
+        items:
+          type: string
+        type: array
+      transactionDate:
+        example: "2026-11-17T10:30:00Z"
+        type: string
+      type:
+        example: EXPENSE
+        type: string
+      walletId:
+        example: 550e8400-e29b-41d4-a716-446655440000
+        type: string
     type: object
   dto.PayStatementRequest:
     properties:
@@ -873,6 +954,9 @@ definitions:
       id:
         example: 550e8400-e29b-41d4-a716-446655440000
         type: string
+      investmentWalletId:
+        example: 550e8400-e29b-41d4-a716-446655440000
+        type: string
       realizedPnl:
         example: 50
         type: number
@@ -1081,10 +1165,20 @@ definitions:
       icon:
         example: "\U0001F4B5"
         type: string
+      interestRate:
+        example: 5.2
+        maximum: 100
+        minimum: 0
+        type: number
       isIncludedInTotal:
         type: boolean
       jarCategory:
         example: NEC
+        type: string
+      maturityDate:
+        description: MaturityDate replaces the date ("" clears it); InterestRate replaces
+          the rate (0 clears it).
+        example: "2027-06-30"
         type: string
       minimumPayment:
         example: 250000
@@ -1118,6 +1212,9 @@ definitions:
         - SAVINGS
         - CREDIT
         - JAR
+        - CD
+        - STOCK
+        - OTHER_ASSET
         example: CASH
     type: object
   dto.UpsertTargetRequest:
@@ -1162,6 +1259,44 @@ definitions:
         example: johndoe
         type: string
     type: object
+  dto.WalletBreakdown:
+    properties:
+      byGroup:
+        description: ByGroup lists the groups that hold money, biggest first.
+        items:
+          $ref: '#/definitions/dto.BalanceShare'
+        type: array
+      byWallet:
+        items:
+          $ref: '#/definitions/dto.BalanceShare'
+        type: array
+      credit:
+        $ref: '#/definitions/dto.CreditSummary'
+      investment:
+        description: |-
+          Investment splits the INVESTMENT group by wallet type (CD, STOCK, OTHER_ASSET),
+          biggest first; Key is the wallet type and Percent is of TotalAssets.
+        items:
+          $ref: '#/definitions/dto.BalanceShare'
+        type: array
+      netWorth:
+        description: NetWorth = TotalAssets - TotalDebt - Overdrawn.
+        type: number
+      overdrawn:
+        description: |-
+          Overdrawn is the sum of the negative balances of non-credit wallets (an
+          unrecorded income, usually). It is subtracted in NetWorth and listed in
+          OverdrawnWallets so it never silently disappears.
+        type: number
+      overdrawnWallets:
+        items:
+          $ref: '#/definitions/dto.BalanceShare'
+        type: array
+      totalAssets:
+        type: number
+      totalDebt:
+        type: number
+    type: object
   dto.WalletResponse:
     properties:
       allocationPercent:
@@ -1182,9 +1317,13 @@ definitions:
         type: string
       id:
         type: string
+      interestRate:
+        type: number
       isIncludedInTotal:
         type: boolean
       jarCategory:
+        type: string
+      maturityDate:
         type: string
       minimumPayment:
         type: number
@@ -1211,6 +1350,8 @@ definitions:
         description: BaseCurrency is the currency of TotalBalance.
         example: VND
         type: string
+      breakdown:
+        $ref: '#/definitions/dto.WalletBreakdown'
       totalBalance:
         description: TotalBalance sums only wallets in BaseCurrency (VND) that are
           included in total.
@@ -1222,6 +1363,11 @@ definitions:
           type: number
         description: TotalsByCurrency sums included wallets per currency (no FX conversion).
         type: object
+      unlinkedTransactions:
+        description: |-
+          UnlinkedTransactions counts transactions with no wallet: they never moved a
+          wallet balance, so balances can drift from reality while this is > 0.
+        type: integer
       wallets:
         items:
           $ref: '#/definitions/dto.WalletResponse'
@@ -1535,6 +1681,15 @@ definitions:
         $ref: '#/definitions/dto.NetWorthReport'
       message:
         type: string
+      status:
+        type: integer
+      success:
+        type: boolean
+    type: object
+  handler.ParseTransactionImageEnvelope:
+    properties:
+      data:
+        $ref: '#/definitions/dto.ParseTransactionImageResponse'
       status:
         type: integer
       success:
@@ -1901,6 +2056,9 @@ definitions:
     - SAVINGS
     - CREDIT
     - JAR
+    - CD
+    - STOCK
+    - OTHER_ASSET
     type: string
     x-enum-varnames:
     - WalletTypeCash
@@ -1909,6 +2067,9 @@ definitions:
     - WalletTypeSavings
     - WalletTypeCredit
     - WalletTypeJar
+    - WalletTypeCD
+    - WalletTypeStock
+    - WalletTypeOtherAsset
   response.ErrorResponse:
     properties:
       error:
@@ -4223,6 +4384,43 @@ paths:
       security:
       - BearerAuth: []
       summary: Restore a deleted transaction
+      tags:
+      - transactions
+  /transactions/parse-image:
+    post:
+      consumes:
+      - multipart/form-data
+      description: Upload an image (JPEG, PNG, WebP, max 10MB) and let AI extract
+        amount, type (EXPENSE/INCOME/INVESTMENT), date, category, wallet, and description
+        to pre-fill a transaction form.
+      parameters:
+      - description: Receipt or transfer screenshot image
+        in: formData
+        name: image
+        required: true
+        type: file
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.ParseTransactionImageEnvelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.ErrorResponse'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/response.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Parse receipt or transfer screenshot with AI
       tags:
       - transactions
   /users:

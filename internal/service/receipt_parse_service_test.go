@@ -49,7 +49,7 @@ func (s *receiptStubWalletRepo) GetByIDForUser(context.Context, uuid.UUID, uuid.
 func (s *receiptStubWalletRepo) ListByUserID(context.Context, uuid.UUID) ([]model.Wallet, error) {
 	return s.wallets, nil
 }
-func (s *receiptStubWalletRepo) Update(context.Context, *model.Wallet, bool) error { return nil }
+func (s *receiptStubWalletRepo) Update(context.Context, *model.Wallet, bool) error  { return nil }
 func (s *receiptStubWalletRepo) Delete(context.Context, uuid.UUID, uuid.UUID) error { return nil }
 
 func TestReceiptParseService_ParseImage(t *testing.T) {

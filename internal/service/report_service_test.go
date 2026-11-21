@@ -222,3 +222,38 @@ func TestReportService_GetNetWorthTrend_ClampsMonths(t *testing.T) {
 		assert.Len(t, res.Items, 12, "months=%d", months)
 	}
 }
+
+type fixedWalletRepo struct {
+	repository.WalletRepository
+	wallets []model.Wallet
+}
+
+func (r fixedWalletRepo) ListByUserID(context.Context, uuid.UUID) ([]model.Wallet, error) {
+	return r.wallets, nil
+}
+
+func TestReportService_GetNetWorthTrend_AnchoredToWallets(t *testing.T) {
+	repo := &fakeReportRepo{}
+	plain, err := NewReportServiceWithRepository(repo).GetNetWorthTrend(context.Background(), uuid.New(), 3)
+	require.NoError(t, err)
+	require.False(t, plain.AnchoredToWallets)
+
+	wallets := fixedWalletRepo{wallets: []model.Wallet{
+		{Type: model.WalletTypeBank, Balance: 9000000, IsIncludedInTotal: true},
+		{Type: model.WalletTypeCredit, Balance: -1000000, IsIncludedInTotal: true},
+	}}
+	res, err := NewReportServiceAnchoredToWallets(repo, wallets).GetNetWorthTrend(context.Background(), uuid.New(), 3)
+	require.NoError(t, err)
+	require.True(t, res.AnchoredToWallets)
+	require.Equal(t, 8000000.0, res.Current)
+	require.Equal(t, 8000000.0, res.Items[len(res.Items)-1].NetWorth)
+	// Only the level moves: the change over the period is the transactions' own.
+	require.InDelta(t, plain.PeriodChange, res.PeriodChange, 0.001)
+
+	// No money in the wallets (e.g. the default empty ones): the curve is left alone.
+	empty := fixedWalletRepo{wallets: []model.Wallet{{Type: model.WalletTypeCash, IsIncludedInTotal: true}}}
+	res, err = NewReportServiceAnchoredToWallets(repo, empty).GetNetWorthTrend(context.Background(), uuid.New(), 3)
+	require.NoError(t, err)
+	require.False(t, res.AnchoredToWallets)
+	require.Equal(t, plain.Current, res.Current)
+}

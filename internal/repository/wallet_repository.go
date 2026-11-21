@@ -24,6 +24,11 @@ type WalletRepository interface {
 	AutoAllocateIncome(ctx context.Context, userID, sourceWalletID uuid.UUID, incomeAmount float64) (*AutoAllocation, error)
 	UpdateStatementSnapshot(ctx context.Context, userID, walletID uuid.UUID, statementBalance, minimumPayment, previousBalance float64) error
 	SumAllocationPercent(ctx context.Context, userID uuid.UUID, excludeWalletID *uuid.UUID) (float64, error)
+	// CountOpenPositions counts the live HOLDING investments held in the wallet.
+	CountOpenPositions(ctx context.Context, userID, walletID uuid.UUID) (int64, error)
+	// CountUnlinkedTransactions counts the live transactions with no wallet,
+	// which therefore never moved any wallet balance.
+	CountUnlinkedTransactions(ctx context.Context, userID uuid.UUID) (int64, error)
 }
 
 type walletRepository struct {
@@ -65,7 +70,7 @@ func (r *walletRepository) ListByUserID(ctx context.Context, userID uuid.UUID) (
 // zero values and NULLs, e.g. allocation_percent = 0 or is_included_in_total =
 // false). balance is added only on request, see Update.
 var walletEditableColumns = []string{
-	"name", "type", "currency", "icon", "jar_category", "allocation_percent", "is_included_in_total",
+	"name", "type", "currency", "icon", "jar_category", "maturity_date", "interest_rate", "allocation_percent", "is_included_in_total",
 	"credit_limit", "statement_day", "due_day", "statement_balance", "minimum_payment", "previous_balance", "updated_at",
 }
 
@@ -141,7 +146,10 @@ func (r *walletRepository) TransferMoney(ctx context.Context, transfer *model.Wa
 		if err := tx.Model(toWallet).Update("balance", gorm.Expr("balance + ?", transfer.Amount)).Error; err != nil {
 			return err
 		}
-		return tx.Create(transfer).Error
+		if err := tx.Create(transfer).Error; err != nil {
+			return err
+		}
+		return recordTransferFee(tx, transfer, fromWallet, toWallet)
 	})
 }
 
@@ -251,4 +259,53 @@ func (r *walletRepository) SumAllocationPercent(ctx context.Context, userID uuid
 	}
 	err := q.Select("COALESCE(SUM(allocation_percent), 0)").Scan(&total).Error
 	return total, err
+}
+
+func (r *walletRepository) CountOpenPositions(ctx context.Context, userID, walletID uuid.UUID) (int64, error) {
+	var n int64
+	err := r.db.WithContext(ctx).Model(&model.Transaction{}).
+		Where("user_id = ? AND investment_wallet_id = ? AND (status IS NULL OR status = '' OR status = ?)",
+			userID, walletID, model.InvestmentStatusHolding).
+		Count(&n).Error
+	return n, err
+}
+
+func (r *walletRepository) CountUnlinkedTransactions(ctx context.Context, userID uuid.UUID) (int64, error) {
+	var n int64
+	err := r.db.WithContext(ctx).Model(&model.Transaction{}).
+		Where("user_id = ? AND wallet_id IS NULL", userID).
+		Count(&n).Error
+	return n, err
+}
+
+const transferFeeCategory = "Phí chuyển tiền"
+
+// recordTransferFee books a transfer's fee as an EXPENSE so spending reports
+// include it. The wallet was already debited by the transfer, so the row is
+// stored as balance_applied (editing or deleting it later adjusts the wallet).
+func recordTransferFee(tx *gorm.DB, transfer *model.WalletTransfer, from, to *model.Wallet) error {
+	if transfer.Fee <= 0 {
+		return nil
+	}
+	var cat model.Category
+	err := tx.Where("user_id = ? AND name = ?", transfer.UserID, transferFeeCategory).First(&cat).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && cat.Type != model.CategoryTypeExpense) {
+		name := transferFeeCategory
+		if err == nil {
+			name += " (ví)" // the user has a non-expense category with that name
+		}
+		cat = model.Category{UserID: transfer.UserID, Name: name, Type: model.CategoryTypeExpense}
+		if err = tx.Where("user_id = ? AND name = ?", transfer.UserID, name).FirstOrCreate(&cat).Error; err != nil {
+			return err
+		}
+	} else if err != nil {
+		return err
+	}
+	desc := fmt.Sprintf("Phí chuyển tiền: %s → %s", from.Name, to.Name)
+	fee := &model.Transaction{
+		UserID: transfer.UserID, CategoryID: cat.ID, WalletID: &from.ID, Amount: transfer.Fee,
+		Type: model.TransactionTypeExpense, Description: &desc, Tags: model.StringArray{},
+		TransactionDate: transfer.TransferDate, BalanceApplied: true,
+	}
+	return tx.Omit(clause.Associations).Create(fee).Error
 }

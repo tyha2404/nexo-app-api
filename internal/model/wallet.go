@@ -16,7 +16,37 @@ const (
 	WalletTypeSavings WalletType = "SAVINGS"
 	WalletTypeCredit  WalletType = "CREDIT"
 	WalletTypeJar     WalletType = "JAR"
+	// WalletTypeCD is a certificate of deposit (chứng chỉ tiền gửi).
+	WalletTypeCD WalletType = "CD"
+	// WalletTypeStock is a stock / fund account; its balance is the market value the user keeps updated.
+	WalletTypeStock WalletType = "STOCK"
+	// WalletTypeOtherAsset is any other held asset (gold, crypto, ...).
+	WalletTypeOtherAsset WalletType = "OTHER_ASSET"
 )
+
+// WalletGroup is how a wallet type counts in the balance breakdown.
+type WalletGroup string
+
+const (
+	WalletGroupAvailable  WalletGroup = "AVAILABLE"  // money that can be spent now
+	WalletGroupSavings    WalletGroup = "SAVINGS"    // savings deposits
+	WalletGroupInvestment WalletGroup = "INVESTMENT" // CDs, stocks / funds, other held assets
+	WalletGroupCredit     WalletGroup = "CREDIT"     // credit cards (a liability)
+)
+
+// Group is the breakdown group of the wallet type (unknown types count as available).
+func (t WalletType) Group() WalletGroup {
+	switch t {
+	case WalletTypeSavings:
+		return WalletGroupSavings
+	case WalletTypeCD, WalletTypeStock, WalletTypeOtherAsset:
+		return WalletGroupInvestment
+	case WalletTypeCredit:
+		return WalletGroupCredit
+	default:
+		return WalletGroupAvailable
+	}
+}
 
 type AllocationPreset string
 
@@ -40,6 +70,9 @@ type Wallet struct {
 	Icon              string     `gorm:"type:varchar(50)" json:"icon"`
 	JarCategory       *string    `gorm:"type:varchar(50)" json:"jarCategory,omitempty"`
 	AllocationPercent float64    `gorm:"type:numeric(5,2);default:0.00" json:"allocationPercent"`
+	// MaturityDate and InterestRate (% per year) describe a term deposit / CD.
+	MaturityDate      *time.Time `gorm:"type:date" json:"maturityDate,omitempty"`
+	InterestRate      *float64   `gorm:"type:numeric(5,2)" json:"interestRate,omitempty"`
 	IsIncludedInTotal bool       `gorm:"type:boolean;default:true" json:"isIncludedInTotal"`
 	CreditLimit       *float64   `gorm:"type:numeric(15,2);default:0.00" json:"creditLimit,omitempty"`
 	StatementDay      *int       `gorm:"type:int;default:0" json:"statementDay,omitempty"`

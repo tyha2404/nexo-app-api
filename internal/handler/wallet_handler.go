@@ -168,6 +168,10 @@ func (h *WalletHandler) UpdateWallet(w http.ResponseWriter, r *http.Request) {
 			h.errorHandler.HandleError(w, err, http.StatusBadRequest, "Tổng tỷ lệ phân bổ của các ví không được vượt quá 100%", "update_wallet")
 			return
 		}
+		if errors.Is(err, constant.ErrInvalidInput) {
+			h.errorHandler.HandleError(w, err, http.StatusBadRequest, err.Error(), "update_wallet")
+			return
+		}
 		h.errorHandler.HandleError(w, err, http.StatusInternalServerError, "Failed to update wallet", "update_wallet")
 		return
 	}
@@ -204,6 +208,10 @@ func (h *WalletHandler) DeleteWallet(w http.ResponseWriter, r *http.Request) {
 	if err := h.svc.DeleteWallet(r.Context(), user.ID, walletID); err != nil {
 		if errors.Is(err, service.ErrWalletNotFound) || IsNotFoundError(err) {
 			h.errorHandler.HandleError(w, err, http.StatusNotFound, "Wallet not found", "delete_wallet")
+			return
+		}
+		if errors.Is(err, constant.ErrInvalidInput) {
+			h.errorHandler.HandleError(w, err, http.StatusBadRequest, err.Error(), "delete_wallet")
 			return
 		}
 		h.errorHandler.HandleError(w, err, http.StatusInternalServerError, "Failed to delete wallet", "delete_wallet")

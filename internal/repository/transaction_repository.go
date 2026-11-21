@@ -70,10 +70,14 @@ func NewTransactionRepository(db *gorm.DB) TransactionRepository {
 func (r *transactionRepository) Create(ctx context.Context, transaction *model.Transaction) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		transaction.BalanceApplied = hasWallet(transaction.WalletID)
+		transaction.InvestmentBalanceApplied = hasWallet(transaction.InvestmentWalletID)
 		if err := tx.Omit(clause.Associations).Create(transaction).Error; err != nil {
 			return err
 		}
-		return adjustWalletBalance(tx, transaction.WalletID, transaction.UserID, transaction.WalletBalanceEffect(), true)
+		if err := adjustWalletBalance(tx, transaction.WalletID, transaction.UserID, transaction.WalletBalanceEffect(), true); err != nil {
+			return err
+		}
+		return adjustWalletBalance(tx, transaction.InvestmentWalletID, transaction.UserID, transaction.HoldingWalletEffect(), true)
 	})
 }
 
@@ -87,6 +91,14 @@ func walletReversal(t *model.Transaction) (float64, bool) {
 		return 0, false
 	}
 	return -t.WalletBalanceEffect(), true
+}
+
+// holdingReversal is walletReversal for the investment (holding) wallet.
+func holdingReversal(t *model.Transaction) (float64, bool) {
+	if !t.InvestmentBalanceApplied || !hasWallet(t.InvestmentWalletID) {
+		return 0, false
+	}
+	return -t.HoldingWalletEffect(), true
 }
 
 // applyWalletEffect applies delta to the wallet and reports whether the wallet
@@ -251,6 +263,22 @@ func (r *transactionRepository) Update(ctx context.Context, transaction *model.T
 				return err
 			}
 		}
+		if delta, ok := holdingReversal(&old); ok {
+			if err := adjustWalletBalance(tx, old.InvestmentWalletID, old.UserID, delta, false); err != nil {
+				return err
+			}
+		}
+		transaction.InvestmentBalanceApplied = false
+		if hasWallet(transaction.InvestmentWalletID) {
+			applied, err := applyWalletEffect(tx, transaction.InvestmentWalletID, transaction.UserID, transaction.HoldingWalletEffect())
+			if err != nil {
+				return err
+			}
+			if !applied && !sameWallet(old.InvestmentWalletID, transaction.InvestmentWalletID) {
+				return fmt.Errorf("wallet %w", constant.ErrNotFound)
+			}
+			transaction.InvestmentBalanceApplied = applied
+		}
 		transaction.BalanceApplied = false
 		if hasWallet(transaction.WalletID) {
 			applied, err := applyWalletEffect(tx, transaction.WalletID, transaction.UserID, transaction.WalletBalanceEffect())
@@ -329,6 +357,11 @@ func (r *transactionRepository) Delete(ctx context.Context, userID, id uuid.UUID
 		if err := tx.Delete(&model.Transaction{}, "id = ?", id).Error; err != nil {
 			return err
 		}
+		if delta, ok := holdingReversal(&old); ok {
+			if err := adjustWalletBalance(tx, old.InvestmentWalletID, old.UserID, delta, false); err != nil {
+				return err
+			}
+		}
 		delta, ok := walletReversal(&old)
 		if !ok {
 			return nil // legacy row: its effect was never applied, nothing to reverse
@@ -359,9 +392,15 @@ func (r *transactionRepository) Restore(ctx context.Context, userID, id uuid.UUI
 				return err
 			}
 		}
+		investmentApplied := false
+		if old.InvestmentBalanceApplied {
+			if investmentApplied, err = applyWalletEffect(tx, old.InvestmentWalletID, old.UserID, old.HoldingWalletEffect()); err != nil {
+				return err
+			}
+		}
 		return tx.Unscoped().Model(&model.Transaction{}).
 			Where("id = ?", id).
-			Updates(map[string]interface{}{"deleted_at": nil, "balance_applied": applied}).Error
+			Updates(map[string]interface{}{"deleted_at": nil, "balance_applied": applied, "investment_balance_applied": investmentApplied}).Error
 	})
 }
 

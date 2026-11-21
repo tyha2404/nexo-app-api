@@ -63,6 +63,26 @@ func (s *transactionService) ensureWalletOwned(ctx context.Context, userID uuid.
 	return err
 }
 
+// errHoldingWalletInvalid: the holding wallet of an investment must be a stock /
+// CD / other-asset wallet, different from the wallet the cash came from.
+var errHoldingWalletInvalid = fmt.Errorf("investmentWalletId must be a CD, stock or other-asset wallet and differ from walletId: %w", constant.ErrInvalidInput)
+
+// validateHoldingWallet checks an INVESTMENT's holding wallet (the user's own,
+// in the investment group, not the cash wallet). A nil id is fine.
+func (s *transactionService) validateHoldingWallet(ctx context.Context, userID uuid.UUID, holdingID, cashID *uuid.UUID) error {
+	if holdingID == nil || *holdingID == uuid.Nil {
+		return nil
+	}
+	w, err := s.walletRepo.GetByIDForUser(ctx, userID, *holdingID)
+	if err != nil {
+		return err
+	}
+	if w.Type.Group() != model.WalletGroupInvestment || (cashID != nil && *cashID == *holdingID) {
+		return errHoldingWalletInvalid
+	}
+	return nil
+}
+
 // errTransactionCategoryTypeMismatch: a transaction must have the type of its
 // category (a 400 through constant.ErrInvalidInput).
 var errTransactionCategoryTypeMismatch = fmt.Errorf("transaction type does not match category type: %w", constant.ErrInvalidInput)
@@ -82,16 +102,26 @@ func (s *transactionService) CreateTransaction(ctx context.Context, userID uuid.
 		return nil, err
 	}
 
+	// Only an INVESTMENT has a holding wallet; for other types the field is ignored.
+	holdingID := req.InvestmentWalletID
+	if req.Type != string(model.TransactionTypeInvestment) || (holdingID != nil && *holdingID == uuid.Nil) {
+		holdingID = nil
+	}
+	if err := s.validateHoldingWallet(ctx, userID, holdingID, req.WalletID); err != nil {
+		return nil, err
+	}
+
 	transaction := &model.Transaction{
-		UserID:          userID,
-		CategoryID:      req.CategoryID,
-		WalletID:        req.WalletID,
-		Amount:          req.Amount,
-		Type:            model.TransactionType(req.Type),
-		Description:     req.Description,
-		ReceiptURL:      req.ReceiptURL,
-		Tags:            NormalizeTags(req.Tags),
-		TransactionDate: req.TransactionDate.Time,
+		UserID:             userID,
+		CategoryID:         req.CategoryID,
+		WalletID:           req.WalletID,
+		InvestmentWalletID: holdingID,
+		Amount:             req.Amount,
+		Type:               model.TransactionType(req.Type),
+		Description:        req.Description,
+		ReceiptURL:         req.ReceiptURL,
+		Tags:               NormalizeTags(req.Tags),
+		TransactionDate:    req.TransactionDate.Time,
 	}
 
 	if transaction.Type == model.TransactionTypeInvestment {
@@ -204,6 +234,19 @@ func (s *transactionService) UpdateTransaction(ctx context.Context, userID, id u
 	if req.Type != nil {
 		transaction.Type = model.TransactionType(*req.Type)
 	}
+	if req.InvestmentWalletID != nil {
+		transaction.InvestmentWalletID = req.InvestmentWalletID
+		if *req.InvestmentWalletID == uuid.Nil {
+			transaction.InvestmentWalletID = nil
+		}
+	}
+	// Only an INVESTMENT has a holding wallet; changing the type away drops it.
+	if transaction.Type != model.TransactionTypeInvestment {
+		transaction.InvestmentWalletID = nil
+	}
+	if err := s.validateHoldingWallet(ctx, userID, transaction.InvestmentWalletID, transaction.WalletID); err != nil {
+		return nil, err
+	}
 	if req.Status != nil {
 		st := model.InvestmentStatus(*req.Status)
 		transaction.Status = &st
@@ -302,22 +345,23 @@ func (s *transactionService) toResponse(t *model.Transaction) *dto.TransactionRe
 	}
 
 	return &dto.TransactionResponse{
-		ID:              t.ID,
-		UserID:          t.UserID,
-		CategoryID:      t.CategoryID,
-		CategoryName:    categoryName,
-		WalletID:        t.WalletID,
-		Amount:          t.Amount,
-		Type:            string(t.Type),
-		Status:          statusStr,
-		RealizedPnL:     t.RealizedPnL,
-		Description:     t.Description,
-		ReceiptURL:      t.ReceiptURL,
-		Tags:            append([]string{}, t.Tags...),
-		TransactionDate: t.TransactionDate.Format(time.DateOnly),
-		CreatedAt:       t.CreatedAt.Format(time.RFC3339),
-		UpdatedAt:       t.UpdatedAt.Format(time.RFC3339),
-		DeletedAt:       deletedAt,
+		ID:                 t.ID,
+		UserID:             t.UserID,
+		CategoryID:         t.CategoryID,
+		CategoryName:       categoryName,
+		WalletID:           t.WalletID,
+		InvestmentWalletID: t.InvestmentWalletID,
+		Amount:             t.Amount,
+		Type:               string(t.Type),
+		Status:             statusStr,
+		RealizedPnL:        t.RealizedPnL,
+		Description:        t.Description,
+		ReceiptURL:         t.ReceiptURL,
+		Tags:               append([]string{}, t.Tags...),
+		TransactionDate:    t.TransactionDate.Format(time.DateOnly),
+		CreatedAt:          t.CreatedAt.Format(time.RFC3339),
+		UpdatedAt:          t.UpdatedAt.Format(time.RFC3339),
+		DeletedAt:          deletedAt,
 	}
 }
 

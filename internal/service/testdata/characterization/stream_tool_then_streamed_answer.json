@@ -118,7 +118,7 @@
     },
     {
       "role": "tool",
-      "content": "{\"totalBalance\":0,\"baseCurrency\":\"\",\"totalsByCurrency\":null,\"wallets\":null,\"totalWallets\":0}",
+      "content": "{\"totalBalance\":0,\"baseCurrency\":\"\",\"totalsByCurrency\":null,\"wallets\":null,\"totalWallets\":0,\"breakdown\":{\"totalAssets\":0,\"totalDebt\":0,\"overdrawn\":0,\"overdrawnWallets\":null,\"netWorth\":0,\"byWallet\":null,\"byGroup\":null,\"investment\":null,\"credit\":{\"cards\":0,\"totalLimit\":0,\"totalDebt\":0,\"availableCredit\":0}},\"unlinkedTransactions\":0}",
       "tool_call_id": "c1"
     }
   ],

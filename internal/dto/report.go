@@ -63,6 +63,8 @@ type NetWorthReport struct {
 	Current float64 `json:"current"`
 	// PeriodChange is Current − Opening.
 	PeriodChange float64 `json:"periodChange"`
+	// AnchoredToWallets is true when the curve was shifted to end at the wallets' net worth.
+	AnchoredToWallets bool `json:"anchoredToWallets"`
 }
 
 // DailyReportItem is one calendar day of the daily report.

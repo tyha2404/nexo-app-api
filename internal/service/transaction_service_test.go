@@ -117,13 +117,14 @@ func TestBudgetAlertUsesCompleteAggregate(t *testing.T) {
 type walletOwnerStub struct {
 	repository.WalletRepository
 	owned map[uuid.UUID]uuid.UUID // walletID -> userID
+	types map[uuid.UUID]model.WalletType
 	calls int
 }
 
 func (r *walletOwnerStub) GetByIDForUser(_ context.Context, userID, id uuid.UUID) (*model.Wallet, error) {
 	r.calls++
 	if owner, ok := r.owned[id]; ok && owner == userID {
-		return &model.Wallet{ID: id, UserID: userID}, nil
+		return &model.Wallet{ID: id, UserID: userID, Type: r.types[id]}, nil
 	}
 	return nil, repository.ErrWalletNotFound
 }
@@ -251,4 +252,39 @@ func TestCreateAndUpdateTransactionTags(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, updated.Tags, "serialised as [] not null")
 	require.Empty(t, updated.Tags)
+}
+
+func TestInvestmentHoldingWallet(t *testing.T) {
+	userID, categoryID := uuid.New(), uuid.New()
+	cash, stock, bank := uuid.New(), uuid.New(), uuid.New()
+	wallets := &walletOwnerStub{
+		owned: map[uuid.UUID]uuid.UUID{cash: userID, stock: userID, bank: userID},
+		types: map[uuid.UUID]model.WalletType{cash: model.WalletTypeBank, stock: model.WalletTypeStock, bank: model.WalletTypeBank},
+	}
+	cat := &categoryStub{category: &model.Category{ID: categoryID, UserID: userID, Type: model.CategoryType("INVESTMENT")}}
+	create := func(req dto.CreateTransactionRequest) (*transactionStub, error) {
+		repo := &transactionStub{}
+		req.CategoryID, req.Type, req.Amount = categoryID, "INVESTMENT", 1000
+		_, err := service.NewTransactionService(repo, cat, nil, nil, wallets).CreateTransaction(context.Background(), userID, req)
+		return repo, err
+	}
+
+	repo, err := create(dto.CreateTransactionRequest{WalletID: &cash, InvestmentWalletID: &stock})
+	require.NoError(t, err)
+	require.Equal(t, stock, *repo.stored.InvestmentWalletID)
+
+	// The holding wallet must be an investment-group wallet, not another cash wallet...
+	_, err = create(dto.CreateTransactionRequest{WalletID: &cash, InvestmentWalletID: &bank})
+	require.ErrorIs(t, err, constant.ErrInvalidInput)
+	// ...and not the wallet the cash came from.
+	_, err = create(dto.CreateTransactionRequest{WalletID: &stock, InvestmentWalletID: &stock})
+	require.ErrorIs(t, err, constant.ErrInvalidInput)
+
+	// Other transaction types ignore the field.
+	incomeCat := &categoryStub{category: &model.Category{ID: categoryID, UserID: userID, Type: model.CategoryType("INCOME")}}
+	repo = &transactionStub{}
+	_, err = service.NewTransactionService(repo, incomeCat, nil, nil, wallets).CreateTransaction(context.Background(), userID,
+		dto.CreateTransactionRequest{CategoryID: categoryID, Type: "INCOME", Amount: 10, InvestmentWalletID: &stock})
+	require.NoError(t, err)
+	require.Nil(t, repo.stored.InvestmentWalletID)
 }

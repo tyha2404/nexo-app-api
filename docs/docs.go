@@ -3300,6 +3300,61 @@ const docTemplate = `{
                 }
             }
         },
+        "/transactions/parse-image": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Upload an image (JPEG, PNG, WebP, max 10MB) and let AI extract amount, type (EXPENSE/INCOME/INVESTMENT), date, category, wallet, and description to pre-fill a transaction form.",
+                "consumes": [
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "transactions"
+                ],
+                "summary": "Parse receipt or transfer screenshot with AI",
+                "parameters": [
+                    {
+                        "type": "file",
+                        "description": "Receipt or transfer screenshot image",
+                        "name": "image",
+                        "in": "formData",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ParseTransactionImageEnvelope"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/transactions/{id}": {
             "get": {
                 "security": [
@@ -4402,6 +4457,29 @@ const docTemplate = `{
                 }
             }
         },
+        "dto.BalanceShare": {
+            "type": "object",
+            "properties": {
+                "balance": {
+                    "type": "number"
+                },
+                "count": {
+                    "description": "Count is how many wallets are in the slice.",
+                    "type": "integer"
+                },
+                "key": {
+                    "description": "Key is the wallet id (ByWallet) or the model.WalletGroup (ByGroup).",
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "percent": {
+                    "description": "Percent is Balance / TotalAssets * 100 (0 when there are no assets).",
+                    "type": "number"
+                }
+            }
+        },
         "dto.BudgetResponse": {
             "type": "object",
             "properties": {
@@ -4826,12 +4904,23 @@ const docTemplate = `{
                     "type": "string",
                     "example": "💵"
                 },
+                "interestRate": {
+                    "type": "number",
+                    "maximum": 100,
+                    "minimum": 0,
+                    "example": 5.2
+                },
                 "isIncludedInTotal": {
                     "type": "boolean"
                 },
                 "jarCategory": {
                     "type": "string",
                     "example": "NEC"
+                },
+                "maturityDate": {
+                    "description": "MaturityDate (YYYY-MM-DD) and InterestRate (% per year) of a term deposit / CD.",
+                    "type": "string",
+                    "example": "2027-06-30"
                 },
                 "minimumPayment": {
                     "type": "number",
@@ -4867,7 +4956,10 @@ const docTemplate = `{
                         "E_WALLET",
                         "SAVINGS",
                         "CREDIT",
-                        "JAR"
+                        "JAR",
+                        "CD",
+                        "STOCK",
+                        "OTHER_ASSET"
                     ],
                     "allOf": [
                         {
@@ -4875,6 +4967,26 @@ const docTemplate = `{
                         }
                     ],
                     "example": "CASH"
+                }
+            }
+        },
+        "dto.CreditSummary": {
+            "type": "object",
+            "properties": {
+                "availableCredit": {
+                    "description": "AvailableCredit is the unused limit of the cards that have a limit.",
+                    "type": "number"
+                },
+                "cards": {
+                    "type": "integer"
+                },
+                "totalDebt": {
+                    "description": "TotalDebt is what is owed across the cards.",
+                    "type": "number"
+                },
+                "totalLimit": {
+                    "description": "TotalLimit sums the limits of the cards that have one.",
+                    "type": "number"
                 }
             }
         },
@@ -5176,6 +5288,10 @@ const docTemplate = `{
         "dto.NetWorthReport": {
             "type": "object",
             "properties": {
+                "anchoredToWallets": {
+                    "description": "AnchoredToWallets is true when the curve was shifted to end at the wallets' net worth.",
+                    "type": "boolean"
+                },
                 "current": {
                     "description": "Current is the last item's NetWorth.",
                     "type": "number"
@@ -5193,6 +5309,52 @@ const docTemplate = `{
                 "periodChange": {
                     "description": "PeriodChange is Current − Opening.",
                     "type": "number"
+                }
+            }
+        },
+        "dto.ParseTransactionImageResponse": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "number",
+                    "example": 150000
+                },
+                "categoryId": {
+                    "type": "string",
+                    "example": "550e8400-e29b-41d4-a716-446655440000"
+                },
+                "confidence": {
+                    "type": "number",
+                    "example": 0.92
+                },
+                "description": {
+                    "type": "string",
+                    "example": "Highlands Coffee"
+                },
+                "rawNotes": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string",
+                    "example": "HOLDING"
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "transactionDate": {
+                    "type": "string",
+                    "example": "2026-11-17T10:30:00Z"
+                },
+                "type": {
+                    "type": "string",
+                    "example": "EXPENSE"
+                },
+                "walletId": {
+                    "type": "string",
+                    "example": "550e8400-e29b-41d4-a716-446655440000"
                 }
             }
         },
@@ -5513,6 +5675,10 @@ const docTemplate = `{
                     "type": "string",
                     "example": "550e8400-e29b-41d4-a716-446655440000"
                 },
+                "investmentWalletId": {
+                    "type": "string",
+                    "example": "550e8400-e29b-41d4-a716-446655440000"
+                },
                 "realizedPnl": {
                     "type": "number",
                     "example": 50
@@ -5801,12 +5967,23 @@ const docTemplate = `{
                     "type": "string",
                     "example": "💵"
                 },
+                "interestRate": {
+                    "type": "number",
+                    "maximum": 100,
+                    "minimum": 0,
+                    "example": 5.2
+                },
                 "isIncludedInTotal": {
                     "type": "boolean"
                 },
                 "jarCategory": {
                     "type": "string",
                     "example": "NEC"
+                },
+                "maturityDate": {
+                    "description": "MaturityDate replaces the date (\"\" clears it); InterestRate replaces the rate (0 clears it).",
+                    "type": "string",
+                    "example": "2027-06-30"
                 },
                 "minimumPayment": {
                     "type": "number",
@@ -5842,7 +6019,10 @@ const docTemplate = `{
                         "E_WALLET",
                         "SAVINGS",
                         "CREDIT",
-                        "JAR"
+                        "JAR",
+                        "CD",
+                        "STOCK",
+                        "OTHER_ASSET"
                     ],
                     "allOf": [
                         {
@@ -5910,6 +6090,54 @@ const docTemplate = `{
                 }
             }
         },
+        "dto.WalletBreakdown": {
+            "type": "object",
+            "properties": {
+                "byGroup": {
+                    "description": "ByGroup lists the groups that hold money, biggest first.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.BalanceShare"
+                    }
+                },
+                "byWallet": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.BalanceShare"
+                    }
+                },
+                "credit": {
+                    "$ref": "#/definitions/dto.CreditSummary"
+                },
+                "investment": {
+                    "description": "Investment splits the INVESTMENT group by wallet type (CD, STOCK, OTHER_ASSET),\nbiggest first; Key is the wallet type and Percent is of TotalAssets.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.BalanceShare"
+                    }
+                },
+                "netWorth": {
+                    "description": "NetWorth = TotalAssets - TotalDebt - Overdrawn.",
+                    "type": "number"
+                },
+                "overdrawn": {
+                    "description": "Overdrawn is the sum of the negative balances of non-credit wallets (an\nunrecorded income, usually). It is subtracted in NetWorth and listed in\nOverdrawnWallets so it never silently disappears.",
+                    "type": "number"
+                },
+                "overdrawnWallets": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.BalanceShare"
+                    }
+                },
+                "totalAssets": {
+                    "type": "number"
+                },
+                "totalDebt": {
+                    "type": "number"
+                }
+            }
+        },
         "dto.WalletResponse": {
             "type": "object",
             "properties": {
@@ -5940,10 +6168,16 @@ const docTemplate = `{
                 "id": {
                     "type": "string"
                 },
+                "interestRate": {
+                    "type": "number"
+                },
                 "isIncludedInTotal": {
                     "type": "boolean"
                 },
                 "jarCategory": {
+                    "type": "string"
+                },
+                "maturityDate": {
                     "type": "string"
                 },
                 "minimumPayment": {
@@ -5983,6 +6217,9 @@ const docTemplate = `{
                     "type": "string",
                     "example": "VND"
                 },
+                "breakdown": {
+                    "$ref": "#/definitions/dto.WalletBreakdown"
+                },
                 "totalBalance": {
                     "description": "TotalBalance sums only wallets in BaseCurrency (VND) that are included in total.",
                     "type": "number"
@@ -5996,6 +6233,10 @@ const docTemplate = `{
                     "additionalProperties": {
                         "type": "number"
                     }
+                },
+                "unlinkedTransactions": {
+                    "description": "UnlinkedTransactions counts transactions with no wallet: they never moved a\nwallet balance, so balances can drift from reality while this is \u003e 0.",
+                    "type": "integer"
                 },
                 "wallets": {
                     "type": "array",
@@ -6476,6 +6717,20 @@ const docTemplate = `{
                 },
                 "message": {
                     "type": "string"
+                },
+                "status": {
+                    "type": "integer"
+                },
+                "success": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "handler.ParseTransactionImageEnvelope": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/dto.ParseTransactionImageResponse"
                 },
                 "status": {
                     "type": "integer"
@@ -7013,7 +7268,10 @@ const docTemplate = `{
                 "E_WALLET",
                 "SAVINGS",
                 "CREDIT",
-                "JAR"
+                "JAR",
+                "CD",
+                "STOCK",
+                "OTHER_ASSET"
             ],
             "x-enum-varnames": [
                 "WalletTypeCash",
@@ -7021,7 +7279,10 @@ const docTemplate = `{
                 "WalletTypeEWallet",
                 "WalletTypeSavings",
                 "WalletTypeCredit",
-                "WalletTypeJar"
+                "WalletTypeJar",
+                "WalletTypeCD",
+                "WalletTypeStock",
+                "WalletTypeOtherAsset"
             ]
         },
         "response.ErrorResponse": {

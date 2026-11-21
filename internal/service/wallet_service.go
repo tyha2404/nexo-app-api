@@ -23,7 +23,13 @@ var (
 	ErrInvalidTransfer     = fmt.Errorf("transfer amount must be > 0 and fee must not be negative: %w", constant.ErrInvalidInput)
 	// ErrAllocationPercentExceeded: a user's wallets may allocate at most 100% in total.
 	ErrAllocationPercentExceeded = repository.ErrAllocationPercentExceeded
-	ErrInvalidAllocationPercent  = fmt.Errorf("allocationPercent must be between 0 and 100: %w", constant.ErrInvalidInput)
+	ErrWalletNotEmpty            = constant.NewKindError(constant.ErrInvalidInput,
+		"Ví vẫn còn số dư. Hãy chuyển tiền sang ví khác (hoặc trả hết dư nợ) rồi mới xóa ví.")
+	ErrWalletHasOpenPositions = constant.NewKindError(constant.ErrInvalidInput,
+		"Ví đang nắm giữ khoản đầu tư chưa bán / chưa đáo hạn. Hãy chốt các khoản đó trước khi xóa ví.")
+	ErrWalletTypeChangeWithBalance = constant.NewKindError(constant.ErrInvalidInput,
+		"Đổi ví thường thành thẻ tín dụng (hoặc ngược lại) sẽ đổi nghĩa dấu của số dư. Hãy nhập lại số dư (dư nợ) cùng lúc khi đổi loại.")
+	ErrInvalidAllocationPercent = fmt.Errorf("allocationPercent must be between 0 and 100: %w", constant.ErrInvalidInput)
 )
 
 // validateAllocationPercent rejects a wallet allocation that would push the
@@ -85,6 +91,8 @@ func (s *walletService) CreateWallet(ctx context.Context, userID uuid.UUID, req 
 		Currency:          currency,
 		Icon:              req.Icon,
 		JarCategory:       req.JarCategory,
+		MaturityDate:      parseWalletDate(req.MaturityDate),
+		InterestRate:      positiveRate(req.InterestRate),
 		AllocationPercent: req.AllocationPercent,
 		IsIncludedInTotal: isIncluded,
 		CreditLimit:       req.CreditLimit,
@@ -108,7 +116,11 @@ func (s *walletService) GetWallets(ctx context.Context, userID uuid.UUID) (*dto.
 	if err != nil {
 		return nil, err
 	}
-	return dto.SummarizeWallets(wallets), nil
+	summary := dto.SummarizeWallets(wallets)
+	if summary.UnlinkedTransactions, err = s.repo.CountUnlinkedTransactions(ctx, userID); err != nil {
+		return nil, err
+	}
+	return summary, nil
 }
 
 func (s *walletService) GetWalletByID(ctx context.Context, userID uuid.UUID, id uuid.UUID) (*dto.WalletResponse, error) {
@@ -130,6 +142,13 @@ func (s *walletService) UpdateWallet(ctx context.Context, userID uuid.UUID, id u
 		wallet.Name = *req.Name
 	}
 	if req.Type != nil {
+		// A credit card's balance is negative while owed, so turning a wallet into
+		// (or out of) a card flips what its balance means. That is fine when the
+		// request restates the balance, but not when the old one is carried over.
+		if (wallet.Type == model.WalletTypeCredit) != (*req.Type == model.WalletTypeCredit) &&
+			wallet.Balance != 0 && req.Balance == nil {
+			return nil, ErrWalletTypeChangeWithBalance
+		}
 		wallet.Type = *req.Type
 	}
 	if req.Balance != nil {
@@ -143,6 +162,12 @@ func (s *walletService) UpdateWallet(ctx context.Context, userID uuid.UUID, id u
 	}
 	if req.JarCategory != nil {
 		wallet.JarCategory = req.JarCategory
+	}
+	if req.MaturityDate != nil {
+		wallet.MaturityDate = parseWalletDate(req.MaturityDate)
+	}
+	if req.InterestRate != nil {
+		wallet.InterestRate = positiveRate(req.InterestRate)
 	}
 	if req.AllocationPercent != nil {
 		if err := s.validateAllocationPercent(ctx, userID, &wallet.ID, *req.AllocationPercent); err != nil {
@@ -181,8 +206,21 @@ func (s *walletService) UpdateWallet(ctx context.Context, userID uuid.UUID, id u
 }
 
 func (s *walletService) DeleteWallet(ctx context.Context, userID uuid.UUID, id uuid.UUID) error {
-	if _, err := s.repo.GetByIDForUser(ctx, userID, id); err != nil {
+	wallet, err := s.repo.GetByIDForUser(ctx, userID, id)
+	if err != nil {
 		return err
+	}
+	// Deleting a wallet that still holds money would silently drop it from the
+	// net worth; make the user move or settle it first.
+	if math.Abs(wallet.Balance) >= 0.005 {
+		return ErrWalletNotEmpty
+	}
+	open, err := s.repo.CountOpenPositions(ctx, userID, id)
+	if err != nil {
+		return err
+	}
+	if open > 0 {
+		return ErrWalletHasOpenPositions
 	}
 	return s.repo.Delete(ctx, userID, id)
 }
@@ -249,4 +287,24 @@ func (s *walletService) AutoAllocateIncome(ctx context.Context, userID uuid.UUID
 		})
 	}
 	return res, nil
+}
+
+// parseWalletDate parses a YYYY-MM-DD request value; nil or "" means no date.
+func parseWalletDate(v *string) *time.Time {
+	if v == nil || *v == "" {
+		return nil
+	}
+	t, err := time.ParseInLocation(time.DateOnly, *v, util.AppLocation())
+	if err != nil {
+		return nil // already rejected by request validation
+	}
+	return &t
+}
+
+// positiveRate maps 0 (or nil) to "no rate".
+func positiveRate(v *float64) *float64 {
+	if v == nil || *v <= 0 {
+		return nil
+	}
+	return v
 }

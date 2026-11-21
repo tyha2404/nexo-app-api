@@ -28,6 +28,15 @@ type ReportService interface {
 
 type reportService struct {
 	reportRepo repository.ReportRepository
+	// walletRepo, when set, anchors the net-worth trend to the wallets' balances.
+	walletRepo repository.WalletRepository
+}
+
+// NewReportServiceAnchoredToWallets is NewReportServiceWithRepository whose
+// net-worth trend ends at the net worth of the user's wallets (see
+// GetNetWorthTrend), so the chart and the Wallets page never disagree.
+func NewReportServiceAnchoredToWallets(reportRepo repository.ReportRepository, walletRepo repository.WalletRepository) ReportService {
+	return &reportService{reportRepo: reportRepo, walletRepo: walletRepo}
 }
 
 // NewReportServiceWithRepository builds the service on a ReportRepository;
@@ -204,11 +213,35 @@ func (s *reportService) GetNetWorthTrend(ctx context.Context, userID uuid.UUID, 
 	if len(items) > 0 {
 		current = items[len(items)-1].NetWorth
 	}
+
+	// The trend is built from income - expense + realized P/L, which ignores the
+	// balances wallets started with, manual balance corrections and anything that
+	// moved money without a transaction. When the wallets hold money they are the
+	// better source for "now", so shift the whole curve (its month-to-month shape
+	// is unchanged) until it ends at the wallets' net worth.
+	anchored := false
+	if s.walletRepo != nil {
+		wallets, err := s.walletRepo.ListByUserID(ctx, userID)
+		if err != nil {
+			return nil, err
+		}
+		b := dto.SummarizeWallets(wallets).Breakdown
+		if b.TotalAssets != 0 || b.TotalDebt != 0 || b.Overdrawn != 0 {
+			offset := b.NetWorth - current
+			opening += offset
+			for i := range items {
+				items[i].NetWorth += offset
+			}
+			current = b.NetWorth
+			anchored = true
+		}
+	}
 	return &dto.NetWorthReport{
-		Items:        items,
-		Opening:      opening,
-		Current:      current,
-		PeriodChange: current - opening,
+		Items:             items,
+		Opening:           opening,
+		Current:           current,
+		PeriodChange:      current - opening,
+		AnchoredToWallets: anchored,
 	}, nil
 }
 

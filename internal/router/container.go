@@ -98,7 +98,7 @@ func NewContainer(cfg *config.Config, db *gorm.DB, logger *zap.Logger) *Containe
 	transactionService := service.NewTransactionService(transactionRepo, categoryRepo, budgetRepo, alertRepo, walletRepo)
 	budgetService := service.NewBudgetService(budgetRepo, categoryRepo)
 	alertService := service.NewAlertService(alertRepo)
-	reportService := service.NewReportServiceWithRepository(repository.NewReportRepository(db))
+	reportService := service.NewReportServiceAnchoredToWallets(repository.NewReportRepository(db), walletRepo)
 	targetService := service.NewTargetService(targetRepo)
 	debtService := service.NewDebtService(debtRepo)
 	presetService := service.NewPresetService(presetRepo, categoryRepo)

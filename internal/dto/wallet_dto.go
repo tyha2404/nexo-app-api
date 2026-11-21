@@ -1,6 +1,8 @@
 package dto
 
 import (
+	"math"
+	"sort"
 	"strings"
 	"time"
 
@@ -9,37 +11,43 @@ import (
 )
 
 type CreateWalletRequest struct {
-	Name              string           `json:"name" example:"Ví Tiền mặt" validate:"required,min=1,max=100"`
-	Type              model.WalletType `json:"type" example:"CASH" validate:"required,oneof=CASH BANK E_WALLET SAVINGS CREDIT JAR"`
-	Balance           float64          `json:"balance" example:"1000000"`
-	Currency          string           `json:"currency" example:"VND"`
-	Icon              string           `json:"icon" example:"💵"`
-	JarCategory       *string          `json:"jarCategory,omitempty" example:"NEC"`
-	AllocationPercent float64          `json:"allocationPercent" example:"50.0" validate:"gte=0,lte=100"`
-	IsIncludedInTotal *bool            `json:"isIncludedInTotal,omitempty"`
-	CreditLimit       *float64         `json:"creditLimit,omitempty" example:"30000000" validate:"omitempty,gte=0"`
-	StatementDay      *int             `json:"statementDay,omitempty" example:"20" validate:"omitempty,gte=1,lte=31"`
-	DueDay            *int             `json:"dueDay,omitempty" example:"5" validate:"omitempty,gte=1,lte=31"`
-	StatementBalance  *float64         `json:"statementBalance,omitempty" example:"5000000" validate:"omitempty,gte=0"`
-	MinimumPayment    *float64         `json:"minimumPayment,omitempty" example:"250000" validate:"omitempty,gte=0"`
-	PreviousBalance   *float64         `json:"previousBalance,omitempty" example:"0" validate:"omitempty,gte=0"`
+	Name        string           `json:"name" example:"Ví Tiền mặt" validate:"required,min=1,max=100"`
+	Type        model.WalletType `json:"type" example:"CASH" validate:"required,oneof=CASH BANK E_WALLET SAVINGS CREDIT JAR CD STOCK OTHER_ASSET"`
+	Balance     float64          `json:"balance" example:"1000000"`
+	Currency    string           `json:"currency" example:"VND"`
+	Icon        string           `json:"icon" example:"💵"`
+	JarCategory *string          `json:"jarCategory,omitempty" example:"NEC"`
+	// MaturityDate (YYYY-MM-DD) and InterestRate (% per year) of a term deposit / CD.
+	MaturityDate      *string  `json:"maturityDate,omitempty" example:"2027-06-30" validate:"omitempty,datetime=2006-01-02"`
+	InterestRate      *float64 `json:"interestRate,omitempty" example:"5.2" validate:"omitempty,gte=0,lte=100"`
+	AllocationPercent float64  `json:"allocationPercent" example:"50.0" validate:"gte=0,lte=100"`
+	IsIncludedInTotal *bool    `json:"isIncludedInTotal,omitempty"`
+	CreditLimit       *float64 `json:"creditLimit,omitempty" example:"30000000" validate:"omitempty,gte=0"`
+	StatementDay      *int     `json:"statementDay,omitempty" example:"20" validate:"omitempty,gte=1,lte=31"`
+	DueDay            *int     `json:"dueDay,omitempty" example:"5" validate:"omitempty,gte=1,lte=31"`
+	StatementBalance  *float64 `json:"statementBalance,omitempty" example:"5000000" validate:"omitempty,gte=0"`
+	MinimumPayment    *float64 `json:"minimumPayment,omitempty" example:"250000" validate:"omitempty,gte=0"`
+	PreviousBalance   *float64 `json:"previousBalance,omitempty" example:"0" validate:"omitempty,gte=0"`
 }
 
 type UpdateWalletRequest struct {
-	Name              *string           `json:"name,omitempty" example:"Ví Tiền mặt" validate:"omitempty,min=1,max=100"`
-	Type              *model.WalletType `json:"type,omitempty" example:"CASH" validate:"omitempty,oneof=CASH BANK E_WALLET SAVINGS CREDIT JAR"`
-	Balance           *float64          `json:"balance,omitempty" example:"1000000"`
-	Currency          *string           `json:"currency,omitempty" example:"VND"`
-	Icon              *string           `json:"icon,omitempty" example:"💵"`
-	JarCategory       *string           `json:"jarCategory,omitempty" example:"NEC"`
-	AllocationPercent *float64          `json:"allocationPercent,omitempty" example:"50.0" validate:"omitempty,gte=0,lte=100"`
-	IsIncludedInTotal *bool             `json:"isIncludedInTotal,omitempty"`
-	CreditLimit       *float64          `json:"creditLimit,omitempty" example:"30000000" validate:"omitempty,gte=0"`
-	StatementDay      *int              `json:"statementDay,omitempty" example:"20" validate:"omitempty,gte=1,lte=31"`
-	DueDay            *int              `json:"dueDay,omitempty" example:"5" validate:"omitempty,gte=1,lte=31"`
-	StatementBalance  *float64          `json:"statementBalance,omitempty" example:"5000000" validate:"omitempty,gte=0"`
-	MinimumPayment    *float64          `json:"minimumPayment,omitempty" example:"250000" validate:"omitempty,gte=0"`
-	PreviousBalance   *float64          `json:"previousBalance,omitempty" example:"0" validate:"omitempty,gte=0"`
+	Name        *string           `json:"name,omitempty" example:"Ví Tiền mặt" validate:"omitempty,min=1,max=100"`
+	Type        *model.WalletType `json:"type,omitempty" example:"CASH" validate:"omitempty,oneof=CASH BANK E_WALLET SAVINGS CREDIT JAR CD STOCK OTHER_ASSET"`
+	Balance     *float64          `json:"balance,omitempty" example:"1000000"`
+	Currency    *string           `json:"currency,omitempty" example:"VND"`
+	Icon        *string           `json:"icon,omitempty" example:"💵"`
+	JarCategory *string           `json:"jarCategory,omitempty" example:"NEC"`
+	// MaturityDate replaces the date ("" clears it); InterestRate replaces the rate (0 clears it).
+	MaturityDate      *string  `json:"maturityDate,omitempty" example:"2027-06-30" validate:"omitempty,datetime=2006-01-02"`
+	InterestRate      *float64 `json:"interestRate,omitempty" example:"5.2" validate:"omitempty,gte=0,lte=100"`
+	AllocationPercent *float64 `json:"allocationPercent,omitempty" example:"50.0" validate:"omitempty,gte=0,lte=100"`
+	IsIncludedInTotal *bool    `json:"isIncludedInTotal,omitempty"`
+	CreditLimit       *float64 `json:"creditLimit,omitempty" example:"30000000" validate:"omitempty,gte=0"`
+	StatementDay      *int     `json:"statementDay,omitempty" example:"20" validate:"omitempty,gte=1,lte=31"`
+	DueDay            *int     `json:"dueDay,omitempty" example:"5" validate:"omitempty,gte=1,lte=31"`
+	StatementBalance  *float64 `json:"statementBalance,omitempty" example:"5000000" validate:"omitempty,gte=0"`
+	MinimumPayment    *float64 `json:"minimumPayment,omitempty" example:"250000" validate:"omitempty,gte=0"`
+	PreviousBalance   *float64 `json:"previousBalance,omitempty" example:"0" validate:"omitempty,gte=0"`
 }
 
 type TransferMoneyRequest struct {
@@ -81,6 +89,8 @@ type WalletResponse struct {
 	Currency          string           `json:"currency"`
 	Icon              string           `json:"icon"`
 	JarCategory       *string          `json:"jarCategory,omitempty"`
+	MaturityDate      *string          `json:"maturityDate,omitempty"`
+	InterestRate      *float64         `json:"interestRate,omitempty"`
 	AllocationPercent float64          `json:"allocationPercent"`
 	IsIncludedInTotal bool             `json:"isIncludedInTotal"`
 	CreditLimit       *float64         `json:"creditLimit,omitempty"`
@@ -105,6 +115,7 @@ func ToWalletResponse(w *model.Wallet) WalletResponse {
 		Currency:          w.Currency,
 		Icon:              w.Icon,
 		JarCategory:       w.JarCategory,
+		InterestRate:      w.InterestRate,
 		AllocationPercent: w.AllocationPercent,
 		IsIncludedInTotal: w.IsIncludedInTotal,
 		CreditLimit:       w.CreditLimit,
@@ -115,6 +126,11 @@ func ToWalletResponse(w *model.Wallet) WalletResponse {
 		PreviousBalance:   w.PreviousBalance,
 		CreatedAt:         w.CreatedAt.Format(time.RFC3339),
 		UpdatedAt:         w.UpdatedAt.Format(time.RFC3339),
+	}
+
+	if w.MaturityDate != nil {
+		d := w.MaturityDate.Format(time.DateOnly)
+		resp.MaturityDate = &d
 	}
 
 	if w.Type == model.WalletTypeCredit {
@@ -174,6 +190,139 @@ type WalletSummaryResponse struct {
 	TotalsByCurrency map[string]float64 `json:"totalsByCurrency"`
 	Wallets          []WalletResponse   `json:"wallets"`
 	TotalWallets     int                `json:"totalWallets"`
+	Breakdown        WalletBreakdown    `json:"breakdown"`
+	// UnlinkedTransactions counts transactions with no wallet: they never moved a
+	// wallet balance, so balances can drift from reality while this is > 0.
+	UnlinkedTransactions int64 `json:"unlinkedTransactions"`
+}
+
+// BalanceShare is one slice of the wallet-balance breakdown.
+type BalanceShare struct {
+	// Key is the wallet id (ByWallet) or the model.WalletGroup (ByGroup).
+	Key     string  `json:"key"`
+	Label   string  `json:"label"`
+	Balance float64 `json:"balance"`
+	// Percent is Balance / TotalAssets * 100 (0 when there are no assets).
+	Percent float64 `json:"percent"`
+	// Count is how many wallets are in the slice.
+	Count int `json:"count"`
+}
+
+// CreditSummary totals the user's credit cards (a liability, never an asset).
+type CreditSummary struct {
+	Cards int `json:"cards"`
+	// TotalLimit sums the limits of the cards that have one.
+	TotalLimit float64 `json:"totalLimit"`
+	// TotalDebt is what is owed across the cards.
+	TotalDebt float64 `json:"totalDebt"`
+	// AvailableCredit is the unused limit of the cards that have a limit.
+	AvailableCredit float64 `json:"availableCredit"`
+}
+
+// WalletBreakdown splits the base-currency balance. Only wallets in
+// BaseCurrency that are included in the total count. Assets are every
+// non-credit wallet with a positive balance, grouped by model.WalletGroup
+// (available / savings / investment); credit cards are reported in
+// Credit and subtracted in NetWorth.
+type WalletBreakdown struct {
+	TotalAssets float64 `json:"totalAssets"`
+	TotalDebt   float64 `json:"totalDebt"`
+	// Overdrawn is the sum of the negative balances of non-credit wallets (an
+	// unrecorded income, usually). It is subtracted in NetWorth and listed in
+	// OverdrawnWallets so it never silently disappears.
+	Overdrawn        float64        `json:"overdrawn"`
+	OverdrawnWallets []BalanceShare `json:"overdrawnWallets"`
+	// NetWorth = TotalAssets - TotalDebt - Overdrawn.
+	NetWorth float64        `json:"netWorth"`
+	ByWallet []BalanceShare `json:"byWallet"`
+	// ByGroup lists the groups that hold money, biggest first.
+	ByGroup []BalanceShare `json:"byGroup"`
+	// Investment splits the INVESTMENT group by wallet type (CD, STOCK, OTHER_ASSET),
+	// biggest first; Key is the wallet type and Percent is of TotalAssets.
+	Investment []BalanceShare `json:"investment"`
+	Credit     CreditSummary  `json:"credit"`
+}
+
+var walletGroupLabels = map[model.WalletGroup]string{
+	model.WalletGroupAvailable:  "Khả dụng",
+	model.WalletGroupSavings:    "Tiết kiệm",
+	model.WalletGroupInvestment: "Đầu tư",
+}
+
+var walletInvestmentLabels = map[model.WalletType]string{
+	model.WalletTypeCD:         "Chứng chỉ tiền gửi",
+	model.WalletTypeStock:      "Cổ phiếu / quỹ",
+	model.WalletTypeOtherAsset: "Tài sản khác",
+}
+
+func buildWalletBreakdown(wallets []model.Wallet) WalletBreakdown {
+	b := WalletBreakdown{ByWallet: []BalanceShare{}, ByGroup: []BalanceShare{}, Investment: []BalanceShare{}, OverdrawnWallets: []BalanceShare{}}
+	investIdx := map[model.WalletType]int{}
+	groupIdx := map[model.WalletGroup]int{}
+	for i := range wallets {
+		w := &wallets[i]
+		if !w.IsIncludedInTotal {
+			continue
+		}
+		cur := strings.ToUpper(strings.TrimSpace(w.Currency))
+		if cur != "" && cur != model.BaseCurrency {
+			continue
+		}
+		group := w.Type.Group()
+		if group == model.WalletGroupCredit {
+			b.Credit.Cards++
+			if w.Balance < 0 {
+				b.Credit.TotalDebt += -w.Balance
+			}
+			if w.CreditLimit != nil && *w.CreditLimit > 0 {
+				b.Credit.TotalLimit += *w.CreditLimit
+				if avail := *w.CreditLimit + w.Balance; avail > 0 {
+					b.Credit.AvailableCredit += avail
+				}
+			}
+			continue
+		}
+		if w.Balance < 0 {
+			b.Overdrawn += -w.Balance
+			b.OverdrawnWallets = append(b.OverdrawnWallets, BalanceShare{Key: w.ID.String(), Label: w.Name, Balance: w.Balance, Count: 1})
+			continue
+		}
+		if w.Balance == 0 {
+			continue
+		}
+		b.TotalAssets += w.Balance
+		b.ByWallet = append(b.ByWallet, BalanceShare{Key: w.ID.String(), Label: w.Name, Balance: w.Balance, Count: 1})
+		if group == model.WalletGroupInvestment {
+			if i, ok := investIdx[w.Type]; ok {
+				b.Investment[i].Balance += w.Balance
+				b.Investment[i].Count++
+			} else {
+				investIdx[w.Type] = len(b.Investment)
+				b.Investment = append(b.Investment, BalanceShare{Key: string(w.Type), Label: walletInvestmentLabels[w.Type], Balance: w.Balance, Count: 1})
+			}
+		}
+		if i, ok := groupIdx[group]; ok {
+			b.ByGroup[i].Balance += w.Balance
+			b.ByGroup[i].Count++
+		} else {
+			groupIdx[group] = len(b.ByGroup)
+			b.ByGroup = append(b.ByGroup, BalanceShare{Key: string(group), Label: walletGroupLabels[group], Balance: w.Balance, Count: 1})
+		}
+	}
+	b.TotalDebt = b.Credit.TotalDebt
+	b.NetWorth = b.TotalAssets - b.TotalDebt - b.Overdrawn
+	fill := func(list []BalanceShare) {
+		sort.SliceStable(list, func(i, j int) bool { return list[i].Balance > list[j].Balance })
+		for i := range list {
+			if b.TotalAssets > 0 {
+				list[i].Percent = math.Round(list[i].Balance/b.TotalAssets*10000) / 100
+			}
+		}
+	}
+	fill(b.ByWallet)
+	fill(b.ByGroup)
+	fill(b.Investment)
+	return b
 }
 
 // SummarizeWallets builds the wallet summary. Balances in different currencies
@@ -200,5 +349,6 @@ func SummarizeWallets(wallets []model.Wallet) *WalletSummaryResponse {
 		TotalsByCurrency: totals,
 		Wallets:          responses,
 		TotalWallets:     len(wallets),
+		Breakdown:        buildWalletBreakdown(wallets),
 	}
 }
