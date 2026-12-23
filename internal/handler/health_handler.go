@@ -10,8 +10,9 @@ import (
 )
 
 // healthPingTimeout bounds the database ping so a hung connection cannot
-// stall the health check.
-const healthPingTimeout = 2 * time.Second
+// stall the health check, while allowing headroom for cross-region cold
+// connection handshakes (e.g. Supabase pooler).
+const healthPingTimeout = 5 * time.Second
 
 type HealthHandler struct {
 	db *gorm.DB
